@@ -820,12 +820,13 @@ class CompetitionController extends Controller
             $poolStudents = $pool['students'];
             $poolCount = $pool['count'];
             $poolGirlsCount = $pool['girls_count'];
-            $poolRatio = (float) $pool['girls_ratio'];
 
             // Registration-phase pool eligibility already decided (or admin-overridden).
             // Do not re-block idea submission for schools that passed via admin override.
+            // At idea stage only the pool size bounds are re-checked; the girls requirement
+            // applies to the selected representatives (checked below), not the whole pool.
             if (! $registration->passedViaEligibilityOverride()) {
-                $poolError = $this->competitionPoolEligibilityError($competition, $poolCount, $poolRatio);
+                $poolError = $this->competitionPoolEligibilityError($competition, $poolCount, 100.0);
                 if ($poolError !== null) {
                     return back()->withErrors(['representative_student_ids' => $poolError])->withInput();
                 }
