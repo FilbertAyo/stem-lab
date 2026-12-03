@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Mail\CompetitionEligibilityReminderMail;
+use App\Mail\CompetitionIdeaReturnedToDraftMail;
 use App\Mail\CompetitionIdeaShortlistedMail;
 use App\Mail\CompetitionIdeaSubmissionReminderMail;
 use App\Mail\CompetitionRegistrationApprovedMail;
@@ -1365,6 +1366,7 @@ class CompetitionController extends Controller
             'communityDistrict',
             'scores.judge',
             'shortlist',
+            'prototypeSubmission',
             'reopenedBy',
         ]);
 
@@ -1624,6 +1626,101 @@ class CompetitionController extends Controller
         );
 
         return back()->with('status', $feedback === '' ? 'School feedback cleared.' : 'School feedback saved.');
+    }
+
+    /**
+     * Send a submitted idea back to draft so the school can edit and resubmit it.
+     * The teacher is emailed the reason written by the admin.
+     */
+    public function returnIdeaToDraft(
+        Request $request,
+        Competition $competition,
+        CompetitionIdea $idea
+    ): RedirectResponse {
+        if ($idea->competition_id !== $competition->id) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'return_reason' => ['required', 'string', 'min:5', 'max:2000'],
+        ], [
+            'return_reason.required' => 'Write the reason for returning this idea to draft.',
+            'return_reason.min' => 'The reason must be at least 5 characters.',
+        ]);
+
+        $reason = trim($validated['return_reason']);
+
+        $idea->loadMissing(['shortlist', 'prototypeSubmission', 'registration.teacher', 'registration.school']);
+
+        if ($idea->status === 'draft') {
+            return back()->with('error', 'This idea is already a draft.');
+        }
+
+        if ($idea->status === 'shortlisted' || $idea->shortlist?->status === 'shortlisted') {
+            return back()->with('error', 'This idea is shortlisted. Change the shortlist decision (waitlist or reject) before returning it to draft.');
+        }
+
+        if ($idea->prototypeSubmission) {
+            return back()->with('error', 'This school has already started a prototype, so the idea cannot be returned to draft.');
+        }
+
+        DB::transaction(function () use ($idea, $reason, $request): void {
+            // A previous non-shortlisted decision no longer applies once the idea is being rewritten.
+            // (force delete: the shortlist table has a unique index on the idea, so a soft delete
+            // would block re-deciding after resubmission)
+            $idea->shortlist?->forceDelete();
+
+            $idea->forceFill([
+                'status' => 'draft',
+                'submitted_at' => null,
+                'reopened_at' => now(),
+                'reopened_by' => $request->user()?->getKey(),
+                'returned_to_draft_reason' => $reason,
+            ])->save();
+        });
+
+        $registration = $idea->registration;
+        $teacherEmail = $registration?->resolvedTeacherEmail() ?? '';
+        $emailSent = false;
+
+        if ($registration && filled($teacherEmail)) {
+            try {
+                Mail::to($teacherEmail)->send(
+                    new CompetitionIdeaReturnedToDraftMail(
+                        $competition,
+                        $registration,
+                        $idea,
+                        $reason,
+                        $competition->participantUrl().'#idea-submission'
+                    )
+                );
+                $emailSent = true;
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        $this->logStageEvent(
+            $competition,
+            'idea_returned_to_draft',
+            "Idea returned to draft for {$registration?->resolvedSchoolName()}.",
+            [
+                'idea_ulid' => $idea->ulid,
+                'reason' => $reason,
+                'email_sent' => $emailSent,
+                'teacher_email' => filled($teacherEmail) ? $teacherEmail : null,
+            ]
+        );
+
+        if ($emailSent) {
+            return back()->with('status', 'Idea returned to draft. Email with your reason sent to '.$teacherEmail.'.');
+        }
+
+        $message = filled($teacherEmail)
+            ? 'Idea returned to draft, but the email could not be sent.'
+            : 'Idea returned to draft, but no teacher email is on file so no email was sent.';
+
+        return back()->with('status', $message);
     }
 
     /**

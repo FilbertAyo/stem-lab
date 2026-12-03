@@ -233,6 +233,7 @@ Route::domain(parse_url(config('app.admin_url'), PHP_URL_HOST) ?? 'admin.adilish
             Route::post('/{competition}/ideas/{idea}/shortlist', [CompetitionController::class, 'shortlistIdea'])->name('ideas.shortlist');
             Route::post('/{competition}/ideas/{idea}/shortlist-reminder', [CompetitionController::class, 'sendShortlistReminder'])->name('ideas.shortlist-reminder');
             Route::post('/{competition}/ideas/{idea}/feedback', [CompetitionController::class, 'updateIdeaFeedback'])->name('ideas.feedback');
+            Route::post('/{competition}/ideas/{idea}/return-to-draft', [CompetitionController::class, 'returnIdeaToDraft'])->name('ideas.return-to-draft');
         });
 
         // Progress & Tracking routes

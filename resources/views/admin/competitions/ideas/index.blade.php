@@ -83,6 +83,9 @@
                                             <td>
                                                 @if($registration->idea)
                                                     <span class="badge bg-secondary">Draft saved</span>
+                                                    @if($registration->idea->reopened_at)
+                                                        <span class="badge bg-warning text-dark">Returned to draft</span>
+                                                    @endif
                                                 @else
                                                     <span class="badge bg-light text-dark">No draft</span>
                                                 @endif

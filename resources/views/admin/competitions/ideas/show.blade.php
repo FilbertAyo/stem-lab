@@ -11,6 +11,9 @@
     $showShortlistNotify = ! $alreadyNotified && $shortlistDecision === 'shortlisted';
     $teacherEmail = $registration?->resolvedTeacherEmail();
     $maxShortlistReminders = \App\Models\CompetitionShortlist::maxReminders();
+    $isDraft = $idea->status === 'draft';
+    $isLockedShortlisted = $idea->status === 'shortlisted' || $idea->shortlist?->status === 'shortlisted';
+    $canReturnToDraft = ! $isDraft && ! $isLockedShortlisted && ! $idea->prototypeSubmission;
 @endphp
 
 <x-admin-layout>
@@ -37,6 +40,9 @@
                     <a href="{{ route('admin.competitions.ideas.index', $competition) }}" class="btn btn-outline-secondary">Back to list</a>
                     <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#scoreFromShowModal">Score</button>
                     <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#shortlistFromShowModal">Shortlist</button>
+                    @if($canReturnToDraft)
+                        <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#returnToDraftModal">Return to draft</button>
+                    @endif
                     @if($canRemind)
                         <button type="button" class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#shortlistReminderModal">
                             Shortlist reminder
@@ -125,12 +131,19 @@
                                         Pending
                                     @endif
                                 </dd>
+                                @if($isDraft)
+                                    <dt class="col-sm-5">Status</dt>
+                                    <dd class="col-sm-7"><span class="badge bg-secondary">Draft (returned to school)</span></dd>
+                                @endif
                                 @if($idea->reopened_at)
-                                    <dt class="col-sm-5">Reopened</dt>
+                                    <dt class="col-sm-5">Returned to draft</dt>
                                     <dd class="col-sm-7 mb-0">
                                         {{ $idea->reopened_at->timezone(config('app.timezone'))->format('j M Y, H:i') }}
                                         @if($idea->reopenedBy)
                                             by {{ $idea->reopenedBy->name }}
+                                        @endif
+                                        @if(filled($idea->returned_to_draft_reason))
+                                            <div class="mt-1 text-muted text-break">Reason: {!! nl2br(e($idea->returned_to_draft_reason)) !!}</div>
                                         @endif
                                     </dd>
                                 @endif
@@ -386,6 +399,72 @@
                     </div>
                 </div>
             </div>
+
+            @if($canReturnToDraft)
+                <div class="modal fade" id="returnToDraftModal" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-lg modal-dialog-centered">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title">Return idea to draft</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <form method="POST" action="{{ route('admin.competitions.ideas.return-to-draft', [$competition, $idea]) }}" class="js-prevent-double-submit">
+                                @csrf
+                                <div class="modal-body">
+                                    <p class="mb-3">
+                                        The idea will be unlocked so the school can edit and submit it again.
+                                        @if($idea->shortlist)
+                                            The current shortlist decision ({{ ucfirst($idea->shortlist->status) }}) will be cleared.
+                                        @endif
+                                        The teacher will receive an email with your reason.
+                                        Email:
+                                        @if(filled($teacherEmail))
+                                            <strong>{{ $teacherEmail }}</strong>
+                                        @else
+                                            <strong class="text-danger">No teacher email — email will be skipped</strong>
+                                        @endif
+                                    </p>
+                                    @unless($competition->isPhaseOpen('idea_submission'))
+                                        <div class="alert alert-warning">
+                                            The idea submission phase is currently closed, so the school will not be able to edit or resubmit until it is open again.
+                                        </div>
+                                    @endunless
+                                    <label class="form-label" for="return_reason">Reason <span class="text-danger">*</span></label>
+                                    <textarea
+                                        class="form-control @error('return_reason') is-invalid @enderror"
+                                        name="return_reason"
+                                        id="return_reason"
+                                        rows="5"
+                                        minlength="5"
+                                        maxlength="2000"
+                                        required
+                                        placeholder="Explain what the school should fix or why the idea is being returned."
+                                    >{{ old('return_reason') }}</textarea>
+                                    @error('return_reason')
+                                        <div class="invalid-feedback">{{ $message }}</div>
+                                    @enderror
+                                </div>
+                                <div class="modal-footer">
+                                    <button class="btn btn-light" type="button" data-bs-dismiss="modal">Cancel</button>
+                                    <button class="btn btn-danger" type="submit" data-loading-text="Returning…">Return to draft</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                @if($errors->has('return_reason'))
+                    @push('scripts')
+                        <script>
+                            document.addEventListener('DOMContentLoaded', function () {
+                                const el = document.getElementById('returnToDraftModal');
+                                if (el && window.bootstrap) {
+                                    window.bootstrap.Modal.getOrCreateInstance(el).show();
+                                }
+                            });
+                        </script>
+                    @endpush
+                @endif
+            @endif
 
             @if($canRemind)
                 <div class="modal fade" id="shortlistReminderModal" tabindex="-1" aria-hidden="true">

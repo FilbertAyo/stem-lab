@@ -133,6 +133,17 @@
                         </div>
                     @endif
                 @else
+                    @if($idea && $idea->status === 'draft' && filled($idea->returned_to_draft_reason))
+                        <div class="alert alert-warning mb-4">
+                            <strong>Your idea was returned to draft by the organisers.</strong>
+                            @if($idea->reopened_at)
+                                <span class="d-block small text-muted">{{ $idea->reopened_at->timezone(config('app.timezone'))->format('M j, Y g:i A') }}</span>
+                            @endif
+                            <div class="mt-2"><strong>Reason:</strong></div>
+                            <div class="text-break">{!! nl2br(e($idea->returned_to_draft_reason)) !!}</div>
+                            <div class="small mt-2">Please update your idea and submit it again.</div>
+                        </div>
+                    @endif
                     <form method="POST" action="{{ route('client.competitions.idea.store', $competition) }}" id="idea-submission-form" data-max-reps="{{ $repCount }}">
                         @csrf
                         <input type="hidden" name="sync_representatives" value="1">

@@ -31,6 +31,7 @@ class CompetitionIdea extends Model
         'submitted_at',
         'reopened_at',
         'reopened_by',
+        'returned_to_draft_reason',
     ];
 
     protected $casts = [
